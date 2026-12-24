@@ -243,6 +243,14 @@ def test_the_search_finds_a_planted_leak_inside_an_escaped_session_file(tmp_path
     assert records[0]["name"] in prove.search(profile, records, [tmp_path]).hits
 
 
+def test_a_sentence_only_a_few_notes_share_is_a_leak_and_everyday_wording_is_listed_apart(tmp_path):
+    profile, records = load(HOME / "profiles/clinic.toml"), practice.clinic()
+    (tmp_path / "s.py").write_text("Come back in 6 weeks for a check. Lower back pain since lifting stock at the Dunford quarry.", encoding="utf-8")
+    found = prove.search(profile, records, [tmp_path])
+    assert list(found.shared) == ["Come back in 6 weeks for a check."]
+    assert list(found.hits) == ["Lower back pain since lifting stock at the Dunford quarry."]
+
+
 # ---- the two doors of the server
 @pytest.fixture
 def server(gate, tmp_path):

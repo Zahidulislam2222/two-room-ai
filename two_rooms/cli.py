@@ -131,6 +131,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"names, phones, addresses, record numbers and notes found: {len(found.hits)}")
             for value, where in found.hits.items():
                 print(f"  {value!r} in {', '.join(where)}")
+            print(f"sentences worded like {profile.limits.smallest_count} or more notes (allowed to cross): {len(found.shared)}")
+            for value, where in found.shared.items():
+                print(f"  {value!r} in {', '.join(where)}")
             print(f"dates that match one in the records: {len(found.dates)}")
             for value, where in found.dates.items():
                 print(f"  {value} in {', '.join(where)}")
