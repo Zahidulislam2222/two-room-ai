@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from two_rooms import local_ai, practice, prove, runner
-from two_rooms.answers import HIDDEN, counts, number, shape
+from two_rooms.answers import HIDDEN, common_phrases, counts, number, shape
 from two_rooms.audit import Audit
 from two_rooms.config import ConfigError, load
 from two_rooms.gate import Gate, Refused
@@ -66,6 +66,22 @@ def test_shape_keeps_only_the_format(value, want):
     assert shape(value) == want
 
 
+def test_only_phrases_shared_by_many_notes_leave():
+    notes = [f"Knee hurts at Oakhurst farm {i}. Wants to be seen again in {i} weeks." for i in range(11)] + ["Rare thing happened."] * 10
+    found = common_phrases(notes, {"knee"}, 11)
+    assert "to be seen again in" in found and "seen again in 9 weeks" in found
+    assert not any(w in " ".join(found).lower() for w in ("oakhurst", "rare", "knee"))
+
+
+def test_second_reading_finds_who_was_left_out(gate):
+    offered = gate.call("offer_program", {"purpose": "p", "source": "def run(records, today):\n    return records[:20]"})
+    with pytest.raises(Refused):
+        gate.call("second_reading", {"id": offered["id"], "question": "Is he fine?", "choices": ["yes", "no"]})
+    done = gate.decide(offered["id"], True, TODAY)
+    gate.call("second_reading", {"id": offered["id"], "question": "Is he fine?", "choices": ["yes", "no"]})
+    assert sorted(i for left in done.second.values() for i in left) == list(range(20, len(gate.records)))
+
+
 # ---- the profile
 @pytest.mark.parametrize(("old", "new"), [
     ('url = "http://127.0.0.1:11434"', 'url = "https://example.com"'), ("port = 8701", 'host = "0.0.0.0"\nport = 8701'),
@@ -88,6 +104,10 @@ def test_no_answer_contains_a_private_value(gate, profile):
     done = gate.decide(offered["id"], True, TODAY)
     assert len(done.rows) == len(gate.records)
     answers.append(gate.call("program_result", {"id": offered["id"]}))
+    answers.append(gate.call("common_phrases", {}))
+    few = gate.call("offer_program", {"purpose": "one", "source": "def run(records, today):\n    return records[:1]"})
+    gate.decide(few["id"], True, TODAY)
+    answers.append(gate.call("second_reading", {"id": few["id"], "question": "Is he fine?", "choices": ["yes", "no"]}))
     everything = json.dumps(answers).casefold()
     assert [v for v in prove.private_values(profile, gate.records) if v.casefold() in everything] == []
 
@@ -243,4 +263,4 @@ def test_mcp_handshake(server):
     assert hello["result"]["protocolVersion"] == "2025-06-18"
     assert ask(server, "POST", "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202
     names = json.loads(ask(server, "POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})[1])["result"]["tools"]
-    assert len(names) == 6
+    assert len(names) == 8

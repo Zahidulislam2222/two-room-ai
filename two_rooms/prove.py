@@ -17,6 +17,7 @@ class Proof:
     files: int
     characters: int
     hits: dict[str, list[str]]
+    dates: dict[str, list[str]]  # a date alone also turns up in ordinary text, so the owner looks at these
 
 
 def private_values(profile: Profile, records: list[dict[str, str]]) -> set[str]:
@@ -64,10 +65,13 @@ def _text(path: Path) -> str:
 def search(profile: Profile, records: list[dict[str, str]], places: list[Path]) -> Proof:
     files = [f for p in places for f in ([p] if p.is_file() else sorted(x for x in p.rglob("*") if x.is_file()))]
     texts = {f: _text(f).casefold() for f in files}
-    values, hits = private_values(profile, records), {}
+    values = private_values(profile, records)
+    days = {r.get(f.name, "").strip() for r in records for f in profile.fields if f.kind == "date"}
+    hits: dict[str, list[str]] = {}
+    dates: dict[str, list[str]] = {}
     for value in sorted(values):
         word = re.compile(r"(?<!\w)" + re.escape(value.casefold()) + r"(?!\w)")
         where = [f.name for f, text in texts.items() if word.search(text)]
         if where:
-            hits[value] = where
-    return Proof(len(values), len(files), sum(map(len, texts.values())), hits)
+            (dates if value in days else hits)[value] = where
+    return Proof(len(values), len(files), sum(map(len, texts.values())), hits, dates)

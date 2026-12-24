@@ -128,9 +128,12 @@ def main(argv: list[str] | None = None) -> int:
             places = [p for p in [args.workshop, *args.session] if p]
             found = prove.search(profile, unseal(_secret(), vault), places)
             print(f"searched {found.characters:,} characters in {found.files} files for {found.values} private values")
-            print(f"found: {len(found.hits)}")
+            print(f"names, phones, addresses, record numbers and notes found: {len(found.hits)}")
             for value, where in found.hits.items():
                 print(f"  {value!r} in {', '.join(where)}")
+            print(f"dates that match one in the records: {len(found.dates)}")
+            for value, where in found.dates.items():
+                print(f"  {value} in {', '.join(where)}")
             return 1 if found.hits else 0
         else:
             server = make_server(Room(Gate(profile, Audit(args.room / "log.jsonl")), vault))

@@ -10,7 +10,7 @@ from datetime import date
 from typing import Any
 
 from . import local_ai, runner
-from .answers import HIDDEN, counts, number, shape
+from .answers import HIDDEN, common_phrases, counts, number, shape
 from .audit import Audit
 from .config import Profile
 from .invent import invent
@@ -31,6 +31,7 @@ class Program:
     rows: list[dict[str, Any]] = field(default_factory=list)
     error: str = ""
     line: int = 0
+    second: dict[str, list[int]] = field(default_factory=dict)  # choice -> records the list left out, for the owner
 
 
 class Gate:
@@ -53,6 +54,8 @@ class Gate:
             tool("invent_records", "Made-up records with the same fields, to build and test with.",
                  {"how_many": {"type": "integer", "minimum": 1, "maximum": 50}}),
             tool("show_formats", "How the values of a date or phone field are written: digits become 9, letters become A.", {"field": word}),
+            tool("common_phrases", "Phrases that at least as many different notes share as the smallest count allows. Read these before you "
+                 "write a program that searches the notes; people write the same thing in different ways."),
             tool("ask_the_notes", "The local AI reads every note and picks one of your choices. You get how many of each. It is a small model: "
                  "name the choices inside the question, use three clearly different ones, and treat the counts as an estimate.",
                  {"question": word, "choices": {"type": "array", "items": word, "minItems": 2, "maxItems": 4}}),
@@ -60,12 +63,16 @@ class Gate:
                  "records is a list of dicts of text, today is a date. The owner reads it and runs it on the real records.",
                  {"purpose": word, "source": word}),
             tool("program_result", "Whether an offered program finished or failed. On failure: the kind of error and the line.", {"id": word}),
+            tool("second_reading", "After a program finished: the local AI reads the notes of every record that is NOT in its rows and picks one of "
+                 "your choices. The owner sees which records; you get how many. Use it to find people your program left out.",
+                 {"id": word, "question": word, "choices": {"type": "array", "items": word, "minItems": 2, "maxItems": 4}}),
         ]
 
     def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         methods: dict[str, Callable[..., dict[str, Any]]] = {
             "describe_records": self._describe, "invent_records": self._invent, "show_formats": self._formats,
             "ask_the_notes": self._ask, "offer_program": self._offer, "program_result": self._result,
+            "common_phrases": self._phrases, "second_reading": self._second,
         }
         if name not in methods:
             raise Refused("there is no such question")
@@ -89,6 +96,8 @@ class Gate:
             return f"{len(answer['records'])} made-up records"
         if name == "describe_records":
             return f"{len(answer['fields'])} field names, {answer['how_many']} records"
+        if name == "common_phrases":
+            return f"{len(answer['phrases'])} phrases that many notes share"
         return ", ".join(f"{k}: {v}" for k, v in (answer.get("counts") or answer.get("formats") or answer).items())
 
     def _describe(self) -> dict[str, Any]:
@@ -108,7 +117,29 @@ class Gate:
         smallest = self.profile.limits.smallest_count
         return {"formats": {s: n if n >= smallest else "a few" for s, n in found.most_common(12)}}
 
+    def _phrases(self) -> dict[str, Any]:
+        private = [f.name for f in self.profile.fields if f.private and f.kind == "text"]
+        words = {w for r in self.records for name in private for w in re.findall(r"[^\W\d_]+", r.get(name, "").lower())}
+        notes = [r.get(self.profile.note_field, "") for r in self.records]
+        return {"phrases": common_phrases(notes, words, self.profile.limits.smallest_count), "digits_are_shown_as": "9"}
+
     def _ask(self, question: str, choices: list[str]) -> dict[str, Any]:
+        found = Counter(self._sort(list(range(len(self.records))), question, choices))
+        return {"counts": counts(found, choices, self.profile.limits.smallest_count), "exact": False}
+
+    def _second(self, id: str, question: str, choices: list[str]) -> dict[str, Any]:
+        program = self.programs.get(id)
+        if not program or program.state != "finished":
+            raise Refused("this works after a program has finished")
+        key = next(f.name for f in self.profile.fields if f.kind == "id")
+        listed = {str(v) for row in program.rows for v in row.values()}
+        left_out = [i for i, r in enumerate(self.records) if r[key] not in listed]
+        answers = self._sort(left_out, question, choices)
+        program.second = {c: [i for i, a in zip(left_out, answers, strict=True) if a == c] for c in choices}
+        return {"counts": counts(Counter(answers), choices, self.profile.limits.smallest_count), "exact": False}
+
+    def _sort(self, which: list[int], question: str, choices: list[str]) -> list[str]:
+        """The local AI picks a choice for each of these records."""
         limits = self.profile.limits
         if not isinstance(question, str) or not 5 <= len(question) <= limits.question_chars:
             raise Refused(f"a question has 5 to {limits.question_chars} characters")
@@ -119,8 +150,7 @@ class Gate:
             raise Refused("no questions left in this session")
         with self._busy:
             self.asked += 1
-            found = Counter(local_ai.choose(self.profile.ai, r[self.profile.note_field], question, choices) for r in self.records)
-        return {"counts": counts(found, choices, limits.smallest_count), "exact": False}
+            return [local_ai.choose(self.profile.ai, self.records[i][self.profile.note_field], question, choices) for i in which]
 
     def _offer(self, purpose: str, source: str) -> dict[str, Any]:
         limits = self.profile.limits

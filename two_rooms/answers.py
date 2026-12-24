@@ -20,6 +20,29 @@ def counts(values: Counter[str], choices: list[str], smallest: int) -> dict[str,
     return out
 
 
+def common_phrases(notes: list[str], private_words: set[str], smallest: int, longest: int = 5) -> dict[str, int]:
+    """Phrases that many different notes share. A phrase in only a few notes could describe one person, so it stays inside.
+
+    Capital letters mark names, so a word with one ends the phrase; only the first word of a sentence may have one.
+    """
+    seen: Counter[str] = Counter()
+    for note in notes:
+        here: set[str] = set()
+        for sentence in re.split(r"(?<=[.;!?])\s+|\n", note):
+            run: list[str] = []
+            for i, raw in enumerate(re.findall(r"[^\W\d_]+(?:['-][^\W\d_]+)*|\d+|[.,;:!?]", sentence)):
+                word = "9" if raw.isdigit() else raw.lower() if i == 0 else raw
+                if not (word.islower() or word == "9") or word in private_words:
+                    run = []
+                    continue
+                run = [*run, word][-longest:]
+                here |= {" ".join(run[-n:]) for n in range(1, len(run) + 1)}
+        seen.update(here)
+    shared = {p: n for p, n in seen.items() if n >= smallest}
+    whole = {p: n for p, n in shared.items() if not any(f" {p} " in f" {q} " and shared[q] >= n for q in shared if q != p)}
+    return dict(sorted(whole.items(), key=lambda x: -x[1])[:40])
+
+
 def shape(value: str) -> str:
     """'3 Mar 26' -> '9 Aaa 99': the format of a value without the value."""
     value = re.sub(r"[0-9]", "9", value)
