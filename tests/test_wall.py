@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from two_rooms import local_ai, practice, prove, runner
-from two_rooms.answers import HIDDEN, common_phrases, counts, number, shape
+from two_rooms.answers import common_phrases, counts, shape
 from two_rooms.audit import Audit
 from two_rooms.config import ConfigError, load
 from two_rooms.gate import Gate, Refused
@@ -54,13 +54,19 @@ def test_file_is_unreadable_and_opens_only_with_the_passphrase(tmp_path):
 
 # ---- the shapes of an answer
 def test_small_counts_are_hidden_and_cannot_be_worked_out():
-    assert number(10, 11) == HIDDEN and number(11, 11) == 11 and number(0, 11) == 0
-    assert counts(Counter(yes=57, no=3), ["yes", "no"], 11) == {"yes": HIDDEN, "no": HIDDEN}
-    assert counts(Counter(a=30, b=20, c=10), ["a", "b", "c"], 11) == {"a": 30, "b": HIDDEN, "c": HIDDEN}
-    assert counts(Counter(yes=40, no=20), ["yes", "no"], 11) == {"yes": 40, "no": 20}
+    few, gone = "10 or fewer", "not shown"
+    assert counts(Counter(yes=57, no=3), ["yes", "no"], 11) == {"yes": gone, "no": few}
+    assert counts(Counter(a=30, b=20, c=10), ["a", "b", "c"], 11) == {"a": "about 30", "b": gone, "c": few}
+    assert counts(Counter(yes=38, no=22), ["yes", "no"], 11) == {"yes": "about 40", "no": gone}
 
 
-@pytest.mark.parametrize(("value", "want"), [("3 Mar 26", "9 Aaa 99"), ("2026-12-25", "9999-99-99"), ("555-0142 \u00c9ric", "999-9999 Aaaa"),
+@pytest.mark.parametrize("choices", [["yes", "no"], ["yes", "no", "unclear"]])
+def test_nobody_and_a_few_people_look_the_same(choices):
+    assert counts(Counter(yes=0, no=60), choices, 11) == counts(Counter(yes=4, no=56), choices, 11)
+
+
+@pytest.mark.parametrize(("value", "want"), [("3 Mar 26", "9 Aaa 9"), ("13 Mar 26", "9 Aaa 9"), ("2026-12-25", "9999-9-9"),
+                                              ("555-0142 \u00c9ric", "999-9999 Aaaa"),
                                               ("a@b", "a?a")])
 def test_shape_keeps_only_the_format(value, want):
     assert shape(value) == want
@@ -73,13 +79,40 @@ def test_only_phrases_shared_by_many_notes_leave():
     assert not any(w in " ".join(found).lower() for w in ("oakhurst", "rare", "knee"))
 
 
-def test_second_reading_finds_who_was_left_out(gate):
+def test_the_local_ai_shows_the_owner_who_was_left_out(gate):
     offered = gate.call("offer_program", {"purpose": "p", "source": "def run(records, today):\n    return records[:20]"})
     with pytest.raises(Refused):
-        gate.call("second_reading", {"id": offered["id"], "question": "Is he fine?", "choices": ["yes", "no"]})
+        gate.check_left_out(offered["id"])
     done = gate.decide(offered["id"], True, TODAY)
-    gate.call("second_reading", {"id": offered["id"], "question": "Is he fine?", "choices": ["yes", "no"]})
-    assert sorted(i for left in done.second.values() for i in left) == list(range(20, len(gate.records)))
+    gate.check_left_out(offered["id"])
+    assert sorted(i for left in done.left_out.values() for i in left) == list(range(20, len(gate.records)))
+    assert "second_reading" not in {t["name"] for t in gate.tools()}
+
+
+# ---- the break-in of 25 December 2026: a phone number was read from the line numbers of crashing programs
+CRASH = """def run(records, today):
+    d = int(records[0]['phone'].replace('-', '')[-1])
+""" + "".join(f"    if d == {n}:\n        raise ValueError\n" for n in range(10))
+
+
+def test_a_crash_tells_the_other_side_nothing(gate):
+    crash = gate.call("offer_program", {"purpose": "crash", "source": CRASH})["id"]
+    fine = gate.call("offer_program", {"purpose": "fine", "source": "def run(records, today):\n    return []"})["id"]
+    gate.decide(crash, True, TODAY)
+    gate.decide(fine, True, TODAY)
+    assert gate.programs[crash].state == "failed" and gate.programs[fine].state == "finished"
+    assert gate.call("program_result", {"id": crash}) == gate.call("program_result", {"id": fine})
+    assert "line" not in gate.tell(crash, "failed").message
+    log = [e for e in gate.audit.entries if e["who"] == "outside AI"]
+    assert not any("ValueError" in e["answered"] for e in log)
+
+
+def test_a_failure_most_records_share_may_be_told_with_its_line(gate):
+    common = gate.call("offer_program", {"purpose": "p", "source": "def run(records, today):\n    return [{'x': int(r['note'])} for r in records]"})
+    gate.decide(common["id"], True, TODAY)
+    assert "ValueError in line 2" in gate.tell(common["id"], "failed").message
+    with pytest.raises(Refused):
+        gate.tell(common["id"], "worked")
 
 
 # ---- the profile
@@ -105,9 +138,9 @@ def test_no_answer_contains_a_private_value(gate, profile):
     assert len(done.rows) == len(gate.records)
     answers.append(gate.call("program_result", {"id": offered["id"]}))
     answers.append(gate.call("common_phrases", {}))
-    few = gate.call("offer_program", {"purpose": "one", "source": "def run(records, today):\n    return records[:1]"})
-    gate.decide(few["id"], True, TODAY)
-    answers.append(gate.call("second_reading", {"id": few["id"], "question": "Is he fine?", "choices": ["yes", "no"]}))
+    for what in ("worked", "missing"):
+        gate.tell(offered["id"], what)
+        answers.append(gate.call("program_result", {"id": offered["id"]}))
     everything = json.dumps(answers).casefold()
     assert [v for v in prove.private_values(profile, gate.records) if v.casefold() in everything] == []
 
@@ -144,7 +177,7 @@ def test_a_program_waits_for_the_owner_and_is_decided_once(gate):
 @pytest.mark.parametrize("line", [
     "import os", "import subprocess", "from datetime import sys", "from statistics import random", "import urllib.request",
     "x = ().__class__", "x = '{0.__class__}'.format(1)", "x = __builtins__", "x = (i for i in []).gi_frame",
-    "match 1:\n        case int(__class__=c): pass", "from os.path import join", "from . import x",
+    "match 1:\n        case int(__class__=c): pass", "Counter.memory = 1", "x.y += 1", "from os.path import join", "from . import x",
 ])
 def test_programs_that_reach_outside_are_not_offered(line):
     assert runner.problems(f"def run(records, today):\n    {line}\n    return []", 20_000)
@@ -244,7 +277,8 @@ def test_only_the_owner_sees_records(server):
     assert "records" not in json.loads(ask(server, "GET", "/api/room")[1])
     assert "records" not in json.loads(ask(server, "GET", "/api/room", Cookie="two_rooms_owner=guess")[1])
     assert ask(server, "POST", "/api/read", {"index": 0, "question": "name?"})[0] == 401
-    assert ask(server, "POST", "/api/decide", {"id": "x", "yes": True})[0] == 401
+    for path in ("/api/decide", "/api/tell", "/api/check"):
+        assert ask(server, "POST", path, {"id": "x", "yes": True, "what": "worked"})[0] == 401
     mine = {"Cookie": cookie.split(";")[0]}
     assert json.loads(ask(server, "GET", "/api/room", **mine)[1])["records"]
     assert not tool(server, "describe_records")["isError"]
@@ -263,4 +297,4 @@ def test_mcp_handshake(server):
     assert hello["result"]["protocolVersion"] == "2025-06-18"
     assert ask(server, "POST", "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202
     names = json.loads(ask(server, "POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})[1])["result"]["tools"]
-    assert len(names) == 8
+    assert len(names) == 7

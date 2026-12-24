@@ -126,6 +126,12 @@ def make_server(room: Room) -> ThreadingHTTPServer:
                 if self.path == "/api/decide":
                     gate.decide(str(body["id"]), body["yes"] is True)
                     return self._json(200, self._view())
+                if self.path == "/api/tell":
+                    gate.tell(str(body["id"]), str(body["what"]))
+                    return self._json(200, self._view())
+                if self.path == "/api/check":
+                    gate.check_left_out(str(body["id"]))
+                    return self._json(200, self._view())
                 if self.path == "/api/read":
                     record = gate.records[int(body["index"])]
                     text = "\n".join(f"{k}: {v}" for k, v in record.items())

@@ -11,6 +11,10 @@ url = "http://127.0.0.1:11434"
 [limits]
 smallest_count = 11
 
+[check]                        # what the local AI asks about records a list left out
+question = "What does the note say about time: a number of days to answer, still waiting, or finished?"
+choices = ["days to answer", "still waiting", "finished"]
+
 [[fields]]
 name = "matter_no"
 kind = "id"

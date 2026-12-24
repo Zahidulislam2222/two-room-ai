@@ -46,6 +46,8 @@ class Profile:
     host: str
     port: int
     fields: tuple[Field, ...]
+    check_question: str
+    check_choices: tuple[str, ...]
     limits: Limits = field(default_factory=Limits)
     ai: LocalAI = field(default_factory=LocalAI)
 
@@ -61,6 +63,7 @@ def load(path: Path) -> Profile:
         profile = Profile(
             name=raw["name"], title=raw["title"], person=raw["person"],
             host=raw.get("host", "127.0.0.1"), port=int(raw["port"]), fields=fields,
+            check_question=raw["check"]["question"], check_choices=tuple(raw["check"]["choices"]),
             limits=Limits(**raw.get("limits", {})), ai=LocalAI(**raw.get("local_ai", {})),
         )
     except (KeyError, TypeError) as error:

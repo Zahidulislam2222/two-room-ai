@@ -1,8 +1,8 @@
 """Runs a program written on the other side, on the real records, inside the records room.
 
 The program is checked first, gets a short list of harmless tools, runs in its own process and has
-no way to open files or connections. What it prints or returns is for the owner. The other side
-only learns: finished or failed, the kind of error and the line number.
+no way to open files or connections. Everything it returns, and how it ends, is for the owner only:
+a program can crash on purpose to send a message, so not even "failed" goes back by itself.
 """
 
 import ast
@@ -61,6 +61,8 @@ def problems(source: str, max_bytes: int) -> list[str]:
             found.append(f"line {line}: '{node.id}' is not allowed")
         elif isinstance(node, ast.MatchClass) and any(k.startswith(BLOCKED_PREFIXES) for k in node.kwd_attrs):
             found.append(f"line {line}: this match pattern is not allowed")
+        elif isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load):
+            found.append(f"line {line}: '.{node.attr} =' is not allowed")
         elif isinstance(node, (ast.AsyncFunctionDef, ast.Await, ast.Global)):
             found.append(f"line {line}: async and global are not allowed")
     if not any(isinstance(n, ast.FunctionDef) and n.name == "run" for n in tree.body):
@@ -96,6 +98,12 @@ except BaseException as e:
     out = {"ok": False, "error": type(e).__name__, "line": line}
 answer.write(json.dumps(out))
 """
+
+
+def fails_alone(source: str, records: list[dict[str, str]], today: str, seconds: int, like: Result) -> int:
+    """How many records cause this same failure when the program sees only that one record?"""
+    alone = (run(source, [record], today, seconds) for record in records)
+    return sum((not r.ok, r.error, r.line) == (True, like.error, like.line) for r in alone)
 
 
 def run(source: str, records: list[dict[str, str]], today: str, seconds: int) -> Result:

@@ -11,6 +11,10 @@ url = "http://127.0.0.1:11434"
 [limits]
 smallest_count = 11            # counts from 1 to 10 are hidden
 
+[check]                        # what the local AI asks about records a list left out
+question = "What is the next step: a new visit, a call about results, or nothing?"
+choices = ["new visit", "phone call", "nothing"]
+
 [[fields]]
 name = "record_no"
 kind = "id"
