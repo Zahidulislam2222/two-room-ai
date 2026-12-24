@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": ["Read(**/*.vault)", "WebFetch", "WebSearch"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "*", "hooks": [{"type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\""}]}
+    ]
+  }
+}

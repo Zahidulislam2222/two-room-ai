@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Records room</title>
+<style>
+:root{--paper:#fbf6ec;--card:#fffdf8;--ink:#14212b;--soft:#55636d;--line:#e2d9c8;--teal:#0e5e5b;--tealsoft:#dcebe7;--brick:#b8431f;--bricksoft:#fbe6dc;--ok:#1d6b3a;--dark:#14212b}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+button,input{font:inherit}button{cursor:pointer;border:0;border-radius:8px;padding:9px 16px;background:var(--teal);color:#fff;font-weight:600}
+button.quiet{background:transparent;color:var(--teal);box-shadow:inset 0 0 0 1.5px var(--teal)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #f0a400;outline-offset:2px}
+input{width:100%;padding:10px 12px;border:1.5px solid #8f8a7d;border-radius:8px;background:#fff;color:var(--ink)}
+header{display:flex;align-items:center;gap:14px;padding:12px 22px;background:var(--teal);color:#fff}header h1{font-size:19px;margin:0;flex:1}header button{background:#fff;color:var(--teal);padding:6px 14px}
+.lockwrap{max-width:430px;margin:15vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:30px}.lockwrap h1{margin:0 0 6px;font-size:24px}.lockwrap label{display:block;margin:18px 0 6px;font-weight:600}.lockwrap button{margin-top:16px;width:100%}
+main{display:grid;grid-template-columns:250px minmax(0,1fr) 400px;height:calc(100vh - 55px)}main>section{overflow:auto;padding:16px 18px}main>section+section{border-left:1px solid var(--line)}
+h2{font-size:15px;margin:0 0 10px;color:var(--soft)}
+ul{list-style:none;margin:0;padding:0}.list button{width:100%;text-align:left;background:transparent;color:var(--ink);font-weight:500;padding:8px 10px;border-radius:8px}.list button small{display:block;color:var(--soft);font-weight:400}.list button[aria-current=true]{background:var(--tealsoft)}
+.record{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}.record h3{margin:0 0 10px;font-size:23px}.record dl{display:grid;grid-template-columns:110px 1fr;gap:5px 14px;margin:0}.record dt{color:var(--soft)}.record dd{margin:0}.note{margin:14px 0 0;padding:13px 15px;background:var(--paper);border-radius:8px;font-size:17px}
+.ask{margin-top:14px;display:flex;gap:10px}.ask button{white-space:nowrap}.answer{margin-top:12px;padding:13px 15px;border-radius:8px;background:var(--tealsoft);font-size:16px}.answer small{display:block;color:var(--teal);font-weight:600;margin-bottom:3px}
+.program{border:2px solid var(--brick);border-radius:12px;background:var(--card);padding:14px 16px;margin-bottom:14px}.program.done{border-color:var(--line)}.program h3{margin:0 0 4px;font-size:16px}.program pre{max-height:190px;overflow:auto;background:var(--dark);color:#f3ecdd;padding:11px 13px;border-radius:8px;font:12.5px/1.5 Consolas,monospace}.program .row{display:flex;gap:10px}
+.state{font-weight:600;color:var(--soft)}.state.finished{color:var(--ok)}.state.failed{color:var(--brick)}
+.log li{border-top:1px solid var(--line);padding:9px 0}.log b{display:block;font-weight:600;overflow-wrap:anywhere}.log .back{color:var(--brick);overflow-wrap:anywhere}.log .mine .back{color:var(--teal)}
+table{border-collapse:collapse;width:100%;background:var(--card);border-radius:10px;overflow:hidden}th,td{text-align:left;padding:8px 11px;border-bottom:1px solid var(--line)}th{background:var(--tealsoft)}.result{margin-bottom:18px}.result h2{color:var(--ink);font-size:18px}
+.error{color:var(--brick);font-weight:600;min-height:1.4em;margin:8px 0 0}
+@media (max-width:1000px){main{grid-template-columns:1fr;height:auto}main>section+section{border-left:0;border-top:1px solid var(--line)}.list{max-height:240px;overflow:auto}}
+</style></head><body>
+<div id="app"></div>
+<script>
+const $=(t,p={},...c)=>{const e=document.createElement(t);for(const[k,v]of Object.entries(p)){if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k==='class')e.className=v;else if(v===true)e.setAttribute(k,'');else if(v!==false&&v!=null)e.setAttribute(k,v)}e.append(...c.filter(x=>x!=null));return e};
+const app=document.getElementById('app');let room=null,at=0,asked=null,busy=false,seen='',tab='';
+const send=async(path,body)=>{const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const d=await r.json();if(!r.ok)throw new Error(d.error||'That did not work');return d};
+const nice=k=>k.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+const nameKey=()=>room.fields.find(f=>f==='name'||f==='client')||room.fields[1];
+function closed(title){document.title=title;const err=$('p',{class:'error',role:'alert'});const pass=$('input',{type:'password',id:'pass',autocomplete:'off',autofocus:true});
+ app.replaceChildren($('form',{class:'lockwrap',onsubmit:async e=>{e.preventDefault();try{await send('/api/open',{passphrase:pass.value});await load(true)}catch(x){err.textContent=x.message;pass.select()}}},$('h1',{},title),$('p',{},'The records are locked. Only you can open them.'),$('label',{for:'pass'},'Passphrase'),pass,$('button',{},'Open the room'),err));pass.focus()}
+function programCard(p){const wait=p.state==='waiting for the owner';const decide=yes=>async e=>{e.target.disabled=true;try{room=await send('/api/decide',{id:p.id,yes});tab=yes?p.id:tab;draw()}catch(x){alert(x.message)}};
+ return $('div',{class:'program'+(wait?'':' done')},$('h3',{},p.purpose),$('p',{class:'state '+p.state.split(' ')[0]},wait?'Waiting for you':nice(p.state)+(p.state==='failed'?`: ${p.error}, line ${p.line}`:p.state==='finished'?`: ${p.rows.length} rows, only you see them`:'')),wait?$('pre',{tabindex:'0'},p.source):null,wait?$('div',{class:'row'},$('button',{onclick:decide(true)},'Run it here'),$('button',{class:'quiet',onclick:decide(false)},'Refuse')):p.state==='finished'?$('button',{class:'quiet',onclick:()=>{tab=p.id;draw()}},'Show the list'):null)}
+function middle(){const p=room.programs.find(x=>x.id===tab);if(p&&p.state==='finished'){const keys=Object.keys(p.rows[0]||{});return $('div',{class:'result'},$('h2',{},p.purpose),$('p',{},$('button',{class:'quiet',onclick:()=>{tab='';draw()}},'Back to the record')),$('table',{},$('thead',{},$('tr',{},...keys.map(k=>$('th',{},nice(k))))),$('tbody',{},...p.rows.map(r=>$('tr',{},...keys.map(k=>$('td',{},r[k])))))))}
+ const r=room.records[at],nk=nameKey();const q=$('input',{'aria-label':'Question for the local AI',placeholder:'Ask the local AI about this record',value:asked&&asked.at===at?asked.q:''});
+ return $('div',{},$('div',{class:'record'},$('h3',{},r[nk]),$('dl',{},...room.fields.filter(f=>f!==nk&&f!=='note').flatMap(f=>[$('dt',{},nice(f)),$('dd',{},r[f])])),$('p',{class:'note'},r.note)),
+  $('form',{class:'ask',onsubmit:async e=>{e.preventDefault();if(!q.value.trim()||busy)return;busy=true;asked={at,q:q.value,a:'Reading...'};draw();try{asked.a=(await send('/api/read',{index:at,question:asked.q})).answer}catch(x){asked.a=x.message}busy=false;draw()}},q,$('button',{disabled:busy},'Ask')),
+  asked&&asked.at===at?$('div',{class:'answer','aria-live':'polite'},$('small',{},`${room.model}, on this computer`),asked.a):null)}
+function draw(){document.title=room.title;const keep=document.querySelector('.list')?.parentElement.scrollTop||0;
+ app.replaceChildren($('header',{},$('h1',{},room.title),$('span',{},`${room.records.length} records`),$('button',{onclick:async()=>{await send('/api/close',{});room=null;load(true)}},'Lock')),
+ $('main',{},$('section',{'aria-label':'Records'},$('h2',{},nice(room.person)+'s'),$('ul',{class:'list'},...room.records.map((r,i)=>$('li',{},$('button',{'aria-current':String(i===at&&!tab),onclick:()=>{at=i;tab='';draw()}},r[nameKey()],$('small',{},r[room.fields[0]])))))),
+ $('section',{'aria-label':'Record'},middle()),
+ $('section',{'aria-label':'The slot in the wall'},...[...room.programs].reverse().map(programCard),$('h2',{},'What crossed the wall'),$('ul',{class:'log'},...[...room.log].reverse().map(l=>$('li',{class:l.who==='owner'?'mine':''},$('b',{},l.asked),$('span',{class:'back'},l.answered)))))));
+ document.querySelector('.list').parentElement.scrollTop=keep}
+async function load(force){const r=await send('/api/room');if(!r.open){if(force||room||!seen)closed(r.title);room=null;seen='closed';return}const mark=JSON.stringify([r.programs.map(p=>p.state),r.log.length]);if(force||mark!==seen||!room){room=r;seen=mark;if(!busy&&!(document.activeElement&&document.activeElement.tagName==='INPUT'&&document.activeElement.value))draw();else seen=''}}
+load(true);setInterval(()=>load(false).catch(()=>{}),1200);
+</script></body></html>

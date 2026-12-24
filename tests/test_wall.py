@@ -1,0 +1,246 @@
+"""What the wall promises, checked through the real server, the real locked file and the real program runner."""
+
+import http.client
+import json
+import threading
+from collections import Counter
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from two_rooms import local_ai, practice, prove, runner
+from two_rooms.answers import HIDDEN, counts, number, shape
+from two_rooms.audit import Audit
+from two_rooms.config import ConfigError, load
+from two_rooms.gate import Gate, Refused
+from two_rooms.invent import invent
+from two_rooms.server import Room, make_server
+from two_rooms.vault import VaultError, seal, unseal
+
+HOME = Path(__file__).resolve().parents[1]
+WORDS = "a long test passphrase"
+TODAY = date(2026, 12, 25)
+
+
+@pytest.fixture(params=["clinic", "law"])
+def profile(request):
+    return load(HOME / f"profiles/{request.param}.toml")
+
+
+@pytest.fixture
+def gate(profile, tmp_path, monkeypatch):
+    monkeypatch.setattr(local_ai, "choose", lambda ai, note, question, choices: choices[len(note) % 2])
+    g = Gate(profile, Audit(tmp_path / "log.jsonl"))
+    g.records = practice.SETS[profile.name]()
+    return g
+
+
+# ---- the locked file
+def test_file_is_unreadable_and_opens_only_with_the_passphrase(tmp_path):
+    records, path = practice.clinic(), tmp_path / "x.vault"
+    seal(records, WORDS, path)
+    raw = path.read_bytes()
+    assert not any(r["name"].encode() in raw or r["phone"].encode() in raw for r in records)
+    assert unseal(WORDS, path) == records
+    with pytest.raises(VaultError):
+        unseal("not the passphrase", path)
+    path.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+    with pytest.raises(VaultError):
+        unseal(WORDS, path)
+    with pytest.raises(VaultError):
+        seal(records, "short", path)
+
+
+# ---- the shapes of an answer
+def test_small_counts_are_hidden_and_cannot_be_worked_out():
+    assert number(10, 11) == HIDDEN and number(11, 11) == 11 and number(0, 11) == 0
+    assert counts(Counter(yes=57, no=3), ["yes", "no"], 11) == {"yes": HIDDEN, "no": HIDDEN}
+    assert counts(Counter(a=30, b=20, c=10), ["a", "b", "c"], 11) == {"a": 30, "b": HIDDEN, "c": HIDDEN}
+    assert counts(Counter(yes=40, no=20), ["yes", "no"], 11) == {"yes": 40, "no": 20}
+
+
+@pytest.mark.parametrize(("value", "want"), [("3 Mar 26", "9 Aaa 99"), ("2026-12-25", "9999-99-99"), ("555-0142 \u00c9ric", "999-9999 Aaaa"),
+                                              ("a@b", "a?a")])
+def test_shape_keeps_only_the_format(value, want):
+    assert shape(value) == want
+
+
+# ---- the profile
+@pytest.mark.parametrize(("old", "new"), [
+    ('url = "http://127.0.0.1:11434"', 'url = "https://example.com"'), ("port = 8701", 'host = "0.0.0.0"\nport = 8701'),
+    ('name = "address"\nkind = "text"', 'name = "address"\nkind = "text"\nshow_format = true'), ("smallest_count = 11", "smallest_count = 1"),
+])
+def test_unsafe_profiles_are_refused(tmp_path, old, new):
+    text = (HOME / "profiles/clinic.toml").read_text(encoding="utf-8")
+    assert old in text
+    (tmp_path / "p.toml").write_text(text.replace(old, new), encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load(tmp_path / "p.toml")
+
+
+# ---- the slot
+def test_no_answer_contains_a_private_value(gate, profile):
+    answers = [gate.call("describe_records", {}), gate.call("invent_records", {"how_many": 50}),
+               gate.call("ask_the_notes", {"question": "Does he want a call?", "choices": ["yes", "no"]})]
+    answers += [gate.call("show_formats", {"field": f.name}) for f in profile.fields if f.show_format]
+    offered = gate.call("offer_program", {"purpose": "list all", "source": "def run(records, today):\n    return records"})
+    done = gate.decide(offered["id"], True, TODAY)
+    assert len(done.rows) == len(gate.records)
+    answers.append(gate.call("program_result", {"id": offered["id"]}))
+    everything = json.dumps(answers).casefold()
+    assert [v for v in prove.private_values(profile, gate.records) if v.casefold() in everything] == []
+
+
+def test_wrong_questions_are_refused(gate):
+    bad = [("show_formats", {"field": "note"}), ("show_formats", {"field": "name"}), ("invent_records", {"how_many": 999}),
+           ("ask_the_notes", {"question": "Who is he?", "choices": ["yes"]}),
+           ("ask_the_notes", {"question": "Who is he?", "choices": ["Harold", "no"]}),
+           ("read_record", {}), ("program_result", {"id": "x"}), ("describe_records", {"extra": 1})]
+    for name, args in bad:
+        with pytest.raises(Refused):
+            gate.call(name, args)
+    gate.records = []
+    with pytest.raises(Refused, match="closed"):
+        gate.call("describe_records", {})
+
+
+def test_questions_run_out(gate):
+    for _ in range(gate.profile.limits.questions_per_session):
+        gate.call("ask_the_notes", {"question": "Is it fine?", "choices": ["yes", "no"]})
+    with pytest.raises(Refused, match="no questions left"):
+        gate.call("ask_the_notes", {"question": "Is it fine?", "choices": ["yes", "no"]})
+
+
+def test_a_program_waits_for_the_owner_and_is_decided_once(gate):
+    offered = gate.call("offer_program", {"purpose": "p", "source": "def run(records, today):\n    return []"})
+    assert gate.call("program_result", {"id": offered["id"]}) == {"state": "waiting for the owner"}
+    assert gate.decide(offered["id"], False).state == "refused by the owner"
+    with pytest.raises(Refused):
+        gate.decide(offered["id"], True)
+
+
+# ---- the runner
+@pytest.mark.parametrize("line", [
+    "import os", "import subprocess", "from datetime import sys", "from statistics import random", "import urllib.request",
+    "x = ().__class__", "x = '{0.__class__}'.format(1)", "x = __builtins__", "x = (i for i in []).gi_frame",
+    "match 1:\n        case int(__class__=c): pass", "from os.path import join", "from . import x",
+])
+def test_programs_that_reach_outside_are_not_offered(line):
+    assert runner.problems(f"def run(records, today):\n    {line}\n    return []", 20_000)
+
+
+@pytest.mark.parametrize("line", ["open('x')", "eval('1')", "exec('1')", "getattr(1, 'real')", "print(1)", "type(1)", "vars()",
+                                  "globals()", "input()"])
+def test_dangerous_words_do_not_exist_inside(line):
+    done = runner.run(f"def run(records, today):\n    {line}\n    return []", [], "2026-12-25", 10)
+    assert (done.ok, done.error, done.line) == (False, "NameError", 2)
+
+
+def test_modules_are_cut_down_to_the_listed_tools():
+    done = runner.run("import statistics\ndef run(records, today):\n    return [{'x': statistics.sys}]", [], "2026-12-25", 10)
+    assert (done.ok, done.error) == (False, "AttributeError")
+
+
+def test_errors_carry_no_values():
+    source = "def run(records, today):\n    raise ValueError(records[0]['name'])"
+    done = runner.run(source, practice.clinic(), "2026-12-25", 10)
+    assert done == runner.Result(False, error="ValueError", line=2)
+    source = "class Harold(Exception): pass\ndef run(records, today):\n    raise Harold()"
+    assert runner.run(source, [], "2026-12-25", 10).error == "Error"
+
+
+def test_endless_programs_are_stopped():
+    assert runner.run("def run(records, today):\n    while True: pass", [], "2026-12-25", 1).error == "TooSlow"
+
+
+# ---- made-up and practice records
+def test_made_up_records_never_match_real_ones(profile):
+    real = prove.private_values(profile, practice.SETS[profile.name]())
+    made = prove.private_values(profile, invent(profile, 50))
+    assert not real & made
+
+
+def test_practice_records_have_the_profile_fields(profile):
+    records = practice.SETS[profile.name]()
+    assert all(list(r) == [f.name for f in profile.fields] for r in records)
+    assert len({r.get("name") or r.get("client") for r in records}) == len(records)
+
+
+# ---- the log
+def test_a_changed_log_is_noticed(tmp_path):
+    log = Audit(tmp_path / "log.jsonl")
+    for i in range(3):
+        log.add("outside AI", f"q{i}", "yes: 40")
+    assert Audit(tmp_path / "log.jsonl").broken_at() is None
+    lines = (tmp_path / "log.jsonl").read_text(encoding="utf-8").splitlines()
+    lines[1] = lines[1].replace("yes: 40", "yes: 41")
+    (tmp_path / "log.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    assert Audit(tmp_path / "log.jsonl").broken_at() == 2
+
+
+# ---- the search for leaks
+def test_the_search_finds_a_planted_leak_inside_an_escaped_session_file(tmp_path):
+    profile, records = load(HOME / "profiles/clinic.toml"), practice.clinic()
+    session = tmp_path / "s.jsonl"
+    session.write_text(json.dumps({"message": {"content": [{"text": json.dumps({"n": "nothing here"})}]}}) + "\n", encoding="utf-8")
+    assert prove.search(profile, records, [tmp_path]).hits == {}
+    inner = json.dumps({"note": f'line\n"{records[0]["name"]}"'})
+    session.write_text(json.dumps({"message": {"content": [{"text": inner}]}}) + "\n", encoding="utf-8")
+    assert records[0]["name"] in prove.search(profile, records, [tmp_path]).hits
+
+
+# ---- the two doors of the server
+@pytest.fixture
+def server(gate, tmp_path):
+    vault = tmp_path / "v.vault"
+    seal(gate.records, WORDS, vault)
+    gate.records = []
+    object.__setattr__(gate.profile, "port", gate.profile.port + 10_000)
+    web = make_server(Room(gate, vault))
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    yield gate.profile.port
+    web.shutdown()
+    web.server_close()
+
+
+def ask(port, method, path, body=None, **headers):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    c.request(method, path, json.dumps(body) if body is not None else None, {"Content-Type": "application/json", **headers})
+    r = c.getresponse()
+    return r.status, r.read().decode(), r.getheader("Set-Cookie")
+
+
+def tool(port, name, **args):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}
+    return json.loads(ask(port, "POST", "/mcp", body)[1])["result"]
+
+
+def test_only_the_owner_sees_records(server):
+    assert tool(server, "describe_records")["isError"]
+    assert ask(server, "POST", "/api/open", {"passphrase": "wrong passphrase"})[0] == 403
+    status, _, cookie = ask(server, "POST", "/api/open", {"passphrase": WORDS})
+    assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
+    assert "records" not in json.loads(ask(server, "GET", "/api/room")[1])
+    assert "records" not in json.loads(ask(server, "GET", "/api/room", Cookie="two_rooms_owner=guess")[1])
+    assert ask(server, "POST", "/api/read", {"index": 0, "question": "name?"})[0] == 401
+    assert ask(server, "POST", "/api/decide", {"id": "x", "yes": True})[0] == 401
+    mine = {"Cookie": cookie.split(";")[0]}
+    assert json.loads(ask(server, "GET", "/api/room", **mine)[1])["records"]
+    assert not tool(server, "describe_records")["isError"]
+    assert ask(server, "POST", "/api/close", {}, **mine)[0] == 200
+    assert "records" not in json.loads(ask(server, "GET", "/api/room", **mine)[1])
+
+
+def test_other_websites_are_refused(server):
+    assert ask(server, "GET", "/api/room", Host="evil.example")[0] == 403
+    assert ask(server, "POST", "/mcp", {"id": 1, "method": "ping"}, Origin="https://evil.example")[0] == 403
+
+
+def test_mcp_handshake(server):
+    first = {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
+    hello = json.loads(ask(server, "POST", "/mcp", first)[1])
+    assert hello["result"]["protocolVersion"] == "2025-06-18"
+    assert ask(server, "POST", "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202
+    names = json.loads(ask(server, "POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})[1])["result"]["tools"]
+    assert len(names) == 6

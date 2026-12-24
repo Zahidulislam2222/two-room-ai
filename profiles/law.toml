@@ -1,0 +1,32 @@
+# A small law office.
+name = "law"
+title = "Law office records room"
+person = "client"
+port = 8702
+
+[local_ai]
+model = "qwen3:1.7b"
+url = "http://127.0.0.1:11434"
+
+[limits]
+smallest_count = 11
+
+[[fields]]
+name = "matter_no"
+kind = "id"
+[[fields]]
+name = "client"
+kind = "text"
+[[fields]]
+name = "opponent"
+kind = "text"
+[[fields]]
+name = "phone"
+kind = "phone"
+[[fields]]
+name = "served_on"
+kind = "date"
+show_format = true
+[[fields]]
+name = "note"
+kind = "note"

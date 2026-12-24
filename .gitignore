@@ -1,0 +1,15 @@
+CREDENTIALS.md
+PROJECT-DOSSIER.md
+TASKS.md
+DEFECT-LOG.md
+memory/
+study/
+my-project-view/
+rooms/
+*.vault
+.env*
+!.env.example
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/

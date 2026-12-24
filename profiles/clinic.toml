@@ -1,0 +1,35 @@
+# A small clinic. Change the fields to match your own list.
+name = "clinic"
+title = "Clinic records room"
+person = "patient"
+port = 8701
+
+[local_ai]
+model = "qwen3:1.7b"          # any model you already have in Ollama
+url = "http://127.0.0.1:11434"
+
+[limits]
+smallest_count = 11            # counts from 1 to 10 are hidden
+
+[[fields]]
+name = "record_no"
+kind = "id"
+[[fields]]
+name = "name"
+kind = "text"
+[[fields]]
+name = "born"
+kind = "date"
+[[fields]]
+name = "phone"
+kind = "phone"
+[[fields]]
+name = "address"
+kind = "text"
+[[fields]]
+name = "last_visit"
+kind = "date"
+show_format = true
+[[fields]]
+name = "note"
+kind = "note"
