@@ -35,24 +35,28 @@ flowchart LR
 ## What it did on the test clinic and the test law office
 
 Both sets of records are invented by [`two_rooms/practice.py`](two_rooms/practice.py). Measured on 25 December 2026
-on a home PC (Ryzen 5 5600, 24 GB memory, RX 580 8 GB), with Claude Opus 5.6 and `qwen3:1.7b` in Ollama.
+on a home PC (Ryzen 5 5600, 24 GB memory, RX 580 8 GB), with `qwen3:1.7b` in Ollama. Claude Code
+used Opus 5.5 for the first clinic program and Opus 5.6 for the repair and the law office.
 
 | Job | Result |
 |---|---|
-| Clinic, 60 patients: who is overdue | First program missed 13 of 29 overdue patients. The local AI pointed at them. The repaired program missed none, in 3 min 7 s. |
+| Clinic, 60 patients: who is overdue | First program missed 13 of 29 overdue patients. The local AI pointed at them. The repaired program missed none, in 3 min 7 s: 52 rows, of them 30 visits, 12 calls and 10 to check by hand. |
 | Law office, 48 matters: every answer deadline | 27 of 27 found in 6 min 25 s. Four had a date the program could not read for certain, and it said so: "check by hand". |
 | Asking the same small local AI to *remove* the names instead | A name or a workplace stayed in 14 of 26 notes. That is why this kit moves the program, not the notes. |
-| Search of everything Claude saw in the clinic job | 429 private values searched, no name, phone, address, record number or private sentence found. |
+| Search of everything Claude saw in the clinic job | 429 private values searched, no name, phone, address, record number or private sentence found. Five plain dates and two everyday sentences matched and are listed by the tool. |
 
 ## The break-in, and what changed
 
 Before publishing, Claude was asked to break its own wall, with an owner who runs any program. It did it in
 5 min 19 s. The old slot told Claude the *line* on which a program failed, so Claude wrote programs that crashed on a
 different line for every digit, and read a phone number crash by crash.
+It also found a second, smaller leak: the topic of one patient's note, through the local AI's answers. (Opus 5.6's safety
+filter stopped this test, so Claude Code continued it with Opus 4.8.)
 
 Now a program's end is shown to the owner only. "Finished" and "failed" look the same from outside, small counts and
 zero look the same, counts are rounded, and the only message back is one of three fixed sentences the owner picks. The attack is now a test:
-`test_a_crash_tells_the_other_side_nothing`.
+`test_a_crash_tells_the_other_side_nothing`. The new wall is covered by tests and a review; a second live break-in has not been
+run. The limits that are left are in [SECURITY.md](SECURITY.md).
 
 ## Start
 
