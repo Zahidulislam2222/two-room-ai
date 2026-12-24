@@ -9,18 +9,18 @@ button.quiet{background:transparent;color:var(--teal);box-shadow:inset 0 0 0 1.5
 input{width:100%;padding:10px 12px;border:1.5px solid #8f8a7d;border-radius:8px;background:#fff;color:var(--ink)}
 header{display:flex;align-items:center;gap:14px;padding:12px 22px;background:var(--teal);color:#fff}header h1{font-size:19px;margin:0;flex:1}header button{background:#fff;color:var(--teal);padding:6px 14px}
 .lockwrap{max-width:430px;margin:15vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:30px}.lockwrap h1{margin:0 0 6px;font-size:24px}.lockwrap label{display:block;margin:18px 0 6px;font-weight:600}.lockwrap button{margin-top:16px;width:100%}
-main{display:grid;grid-template-columns:250px minmax(0,1fr) 400px;height:calc(100vh - 55px)}main>section{overflow:auto;padding:16px 18px}main>section+section{border-left:1px solid var(--line)}
+main{display:grid;grid-template-columns:minmax(170px,.8fr) minmax(0,2fr) minmax(290px,1.35fr);height:calc(100vh - 55px)}main>section{overflow:auto;padding:16px 18px}main>section+section{border-left:1px solid var(--line)}
 h2{font-size:15px;margin:0 0 10px;color:var(--soft)}
 ul{list-style:none;margin:0;padding:0}.list button{width:100%;text-align:left;background:transparent;color:var(--ink);font-weight:500;padding:8px 10px;border-radius:8px}.list button small{display:block;color:var(--soft);font-weight:400}.list button[aria-current=true]{background:var(--tealsoft)}
 .record{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}.record h3{margin:0 0 10px;font-size:23px}.record dl{display:grid;grid-template-columns:110px 1fr;gap:5px 14px;margin:0}.record dt{color:var(--soft)}.record dd{margin:0}.note{margin:14px 0 0;padding:13px 15px;background:var(--paper);border-radius:8px;font-size:17px}
 .ask{margin-top:14px;display:flex;gap:10px}.ask button{white-space:nowrap}.answer{margin-top:12px;padding:13px 15px;border-radius:8px;background:var(--tealsoft);font-size:16px}.answer small{display:block;color:var(--teal);font-weight:600;margin-bottom:3px}
-.program{border:2px solid var(--brick);border-radius:12px;background:var(--card);padding:14px 16px;margin-bottom:14px}.program.done{border-color:var(--line)}.program h3{margin:0 0 4px;font-size:16px}.program pre{max-height:190px;overflow:auto;background:var(--dark);color:#f3ecdd;padding:11px 13px;border-radius:8px;font:12.5px/1.5 Consolas,monospace}.program .row{display:flex;gap:10px}
+.program{border:2px solid var(--brick);border-radius:12px;background:var(--card);padding:14px 16px;margin-bottom:14px}.program.done{border-color:var(--line)}.program h3{margin:0 0 4px;font-size:16px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}.program pre{max-height:190px;overflow:auto;background:var(--dark);color:#f3ecdd;padding:11px 13px;border-radius:8px;font:12.5px/1.5 Consolas,monospace}.program .row{display:flex;gap:10px}
 .state{font-weight:600;color:var(--soft)}.state.finished{color:var(--ok)}.state.failed{color:var(--brick)}
 summary{cursor:pointer;margin-top:10px;font-weight:600;color:var(--brick)}
-.log li{border-top:1px solid var(--line);padding:9px 0}.log b{display:block;font-weight:600;overflow-wrap:anywhere}.log .back{color:var(--brick);overflow-wrap:anywhere}.log .mine .back{color:var(--teal)}
+.log li{border-top:1px solid var(--line);padding:9px 0}.log b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-weight:600;overflow-wrap:anywhere}.log .back{color:var(--brick);overflow-wrap:anywhere}.log .mine .back{color:var(--teal)}
 table{border-collapse:collapse;width:100%;background:var(--card);border-radius:10px;overflow:hidden}th,td{text-align:left;padding:8px 11px;border-bottom:1px solid var(--line)}th{background:var(--tealsoft)}.result{margin-bottom:18px}.result h2{color:var(--ink);font-size:18px}
 .error{color:var(--brick);font-weight:600;min-height:1.4em;margin:8px 0 0}
-@media (max-width:1000px){main{grid-template-columns:1fr;height:auto}main>section+section{border-left:0;border-top:1px solid var(--line)}.list{max-height:240px;overflow:auto}}
+@media (max-width:820px){main{grid-template-columns:1fr;height:auto}main>section+section{border-left:0;border-top:1px solid var(--line)}.list{max-height:240px;overflow:auto}}
 </style></head><body>
 <div id="app"></div>
 <script>
