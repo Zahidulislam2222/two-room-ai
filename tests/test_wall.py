@@ -1,6 +1,7 @@
 """What the wall promises, checked through the real server, the real locked file and the real program runner."""
 
 import http.client
+import io
 import json
 import threading
 from collections import Counter
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from two_rooms import local_ai, practice, prove, runner
+from two_rooms import cli, local_ai, practice, prove, runner
 from two_rooms.answers import common_phrases, counts, shape
 from two_rooms.audit import Audit
 from two_rooms.config import ConfigError, load
@@ -102,17 +103,45 @@ def test_a_crash_tells_the_other_side_nothing(gate):
     gate.decide(fine, True, TODAY)
     assert gate.programs[crash].state == "failed" and gate.programs[fine].state == "finished"
     assert gate.call("program_result", {"id": crash}) == gate.call("program_result", {"id": fine})
-    assert "line" not in gate.tell(crash, "failed").message
+    everybody = "def run(records, today):\n    return [{'x': int(r['note'])} for r in records]"
+    other = gate.call("offer_program", {"purpose": "p", "source": everybody})["id"]
+    gate.decide(other, True, TODAY)
+    assert gate.tell(crash, "failed").message == gate.tell(other, "failed").message
+    with pytest.raises(Refused):
+        gate.tell(other, "worked")
     log = [e for e in gate.audit.entries if e["who"] == "outside AI"]
     assert not any("ValueError" in e["answered"] for e in log)
 
 
-def test_a_failure_most_records_share_may_be_told_with_its_line(gate):
-    common = gate.call("offer_program", {"purpose": "p", "source": "def run(records, today):\n    return [{'x': int(r['note'])} for r in records]"})
-    gate.decide(common["id"], True, TODAY)
-    assert "ValueError in line 2" in gate.tell(common["id"], "failed").message
-    with pytest.raises(Refused):
-        gate.tell(common["id"], "worked")
+def test_one_unreadable_note_does_not_change_the_answer_into_a_refusal(gate, monkeypatch):
+    question = {"question": "Is he fine?", "choices": ["yes", "no", "unclear"]}
+    monkeypatch.setattr(local_ai, "choose", lambda ai, note, q, choices: "yes")
+    all_read = gate.call("ask_the_notes", question)
+    odd = gate.records[0]["note"]
+
+    def choose(ai, note, q, choices):
+        if note == odd:
+            raise local_ai.UnreadableAnswer("x")
+        return "yes"
+    monkeypatch.setattr(local_ai, "choose", choose)
+    assert gate.call("ask_the_notes", question) == all_read
+
+
+def test_a_search_of_nothing_is_not_a_proof(tmp_path, monkeypatch):
+    (tmp_path / "room").mkdir()
+    seal(practice.clinic(), WORDS, tmp_path / "room" / "clinic.vault")
+    base = ["prove", str(HOME / "profiles/clinic.toml"), "--room", str(tmp_path / "room")]
+    for more in ([], ["--session", str(tmp_path / "typo")], ["--workshop", str(tmp_path / "room")]):
+        monkeypatch.setattr("sys.stdin", io.StringIO(WORDS + "\n"))
+        assert cli.main([*base, *more]) != 0
+
+
+def test_a_row_with_a_missing_column_is_refused(tmp_path):
+    profile = load(HOME / "profiles/clinic.toml")
+    file = tmp_path / "l.csv"
+    file.write_text(",".join(f.name for f in profile.fields) + "\nMR-1,Tom\n", encoding="utf-8")
+    with pytest.raises(VaultError, match="line 2"):
+        cli._rows(file, profile)
 
 
 # ---- the profile
@@ -280,14 +309,14 @@ def tool(port, name, **args):
 def test_only_the_owner_sees_records(server):
     assert tool(server, "describe_records")["isError"]
     assert ask(server, "POST", "/api/open", {"passphrase": "wrong passphrase"})[0] == 403
-    status, _, cookie = ask(server, "POST", "/api/open", {"passphrase": WORDS})
-    assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
+    status, opened, cookie = ask(server, "POST", "/api/open", {"passphrase": WORDS})
+    assert status == 200 and cookie is None  # a cookie would also be sent to other ports of this computer
     assert "records" not in json.loads(ask(server, "GET", "/api/room")[1])
-    assert "records" not in json.loads(ask(server, "GET", "/api/room", Cookie="two_rooms_owner=guess")[1])
+    assert "records" not in json.loads(ask(server, "GET", "/api/room", **{"X-Owner-Key": "guess"})[1])
     assert ask(server, "POST", "/api/read", {"index": 0, "question": "name?"})[0] == 401
     for path in ("/api/decide", "/api/tell", "/api/check"):
         assert ask(server, "POST", path, {"id": "x", "yes": True, "what": "worked"})[0] == 401
-    mine = {"Cookie": cookie.split(";")[0]}
+    mine = {"X-Owner-Key": json.loads(opened)["key"]}
     assert json.loads(ask(server, "GET", "/api/room", **mine)[1])["records"]
     assert not tool(server, "describe_records")["isError"]
     assert ask(server, "POST", "/api/close", {}, **mine)[0] == 200

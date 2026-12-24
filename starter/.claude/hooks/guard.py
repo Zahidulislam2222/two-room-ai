@@ -6,8 +6,14 @@ The first lock is the records file itself, which is unreadable without the owner
 import json
 import re
 import sys
+from pathlib import Path
 
-OFF_LIMITS = re.compile(r"\.vault\b|records-room[\\/]|/api/(room|open|read|decide|close)|:11434\b|ollama|two_rooms", re.IGNORECASE)
+ROOM = Path(__file__).with_name("room.txt")  # written by the workshop command
+NAME = re.escape(ROOM.read_text(encoding="utf-8").strip() if ROOM.exists() else "records-room")
+OFF_LIMITS = re.compile(
+    rf"\.vault\b|[\\/]{NAME}(?![\w-])|{NAME}[\\/]|/api/(room|open|read|decide|close|tell|check)|:11434\b|ollama|two_rooms",
+    re.IGNORECASE,
+)
 
 
 def main() -> int:

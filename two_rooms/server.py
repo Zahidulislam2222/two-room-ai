@@ -18,7 +18,7 @@ from .vault import VaultError, unseal
 
 PAGE = Path(__file__).parent / "ui" / "index.html"
 BIGGEST_REQUEST = 200_000
-COOKIE = "two_rooms_owner"
+KEY = "X-Owner-Key"  # kept in the page, not in a cookie: a cookie would also go to other ports of this computer
 MCP_VERSION = "2025-06-18"
 WAIT_AFTER_WRONG = 1.0
 CONTENT_POLICY = "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'"
@@ -52,7 +52,7 @@ def make_server(room: Room) -> ThreadingHTTPServer:
         def log_message(self, *_: Any) -> None:
             """Request lines are not printed: a terminal is readable by others."""
 
-        def _send(self, status: int, body: bytes, kind: str = "application/json", cookie: str = "") -> None:
+        def _send(self, status: int, body: bytes, kind: str = "application/json") -> None:
             self.send_response(status)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
@@ -60,13 +60,11 @@ def make_server(room: Room) -> ThreadingHTTPServer:
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Content-Security-Policy", CONTENT_POLICY)
-            if cookie:
-                self.send_header("Set-Cookie", f"{COOKIE}={cookie}; HttpOnly; SameSite=Strict; Path=/")
             self.end_headers()
             self.wfile.write(body)
 
-        def _json(self, status: int, data: Any, cookie: str = "") -> None:
-            self._send(status, json.dumps(data).encode(), cookie=cookie)
+        def _json(self, status: int, data: Any) -> None:
+            self._send(status, json.dumps(data).encode())
 
         def _local(self) -> bool:
             """Refuse pages of other websites that try to talk to this computer."""
@@ -74,11 +72,8 @@ def make_server(room: Room) -> ThreadingHTTPServer:
             return self.headers.get("Host") in hosts and (origin is None or origin.removeprefix("http://") in hosts)
 
         def _is_owner(self) -> bool:
-            for part in (self.headers.get("Cookie") or "").split(";"):
-                name, _, value = part.strip().partition("=")
-                if name == COOKIE and room.owner and hmac.compare_digest(value.encode(), room.owner.encode()):
-                    return True
-            return False
+            given = self.headers.get(KEY) or ""
+            return bool(room.owner) and hmac.compare_digest(given.encode(), room.owner.encode())
 
         def do_GET(self) -> None:
             if not self._local():
@@ -112,7 +107,7 @@ def make_server(room: Room) -> ThreadingHTTPServer:
         # ---- owner ---------------------------------------------------------------------
         def _open(self, body: dict[str, Any]) -> None:
             try:
-                return self._json(200, {"open": True}, cookie=room.unlock(str(body.get("passphrase", ""))))
+                return self._json(200, {"open": True, "key": room.unlock(str(body.get("passphrase", "")))})
             except (VaultError, OSError):
                 time.sleep(WAIT_AFTER_WRONG)
                 return self._json(403, {"error": "that did not open the room"})

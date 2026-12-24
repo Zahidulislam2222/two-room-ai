@@ -8,7 +8,7 @@ STEP = 5
 
 
 def about(value: int) -> str:
-    """Rounded, so two answers cannot be subtracted to find one person."""
+    """Rounded, so a difference between two answers rarely points at one person. It can still tip a number over an edge."""
     return f"about {STEP * round(value / STEP)}"
 
 

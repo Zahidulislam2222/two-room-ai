@@ -35,6 +35,9 @@ def _rows(path: Path, profile: Profile) -> list[dict[str, str]]:
     names = [f.name for f in profile.fields]
     if not rows or any(set(r) != set(names) for r in rows):
         raise VaultError(f"the first line of the file must be: {','.join(names)}")
+    for number, row in enumerate(rows, 2):
+        if None in row.values() or None in row:
+            raise VaultError(f"line {number} of the file has a missing or an extra column")
     return rows
 
 
@@ -64,12 +67,17 @@ def clean_test(profile: Profile, records: list[dict[str, str]]) -> dict[str, int
     return {"notes_with_a_name": tested, "still_naming_somebody": left, "seconds": round(time.time() - started, 1)}
 
 
-def _open_to_network(port: int) -> bool:
-    """Does the local AI also answer on this computer's network address?"""
+def _open_to_network(port: int) -> bool | None:
+    """Does the local AI also answer on this computer's network address? None: this computer has no such address now."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))  # a documentation address; nothing is sent, it only picks our own address
+            address = probe.getsockname()[0]
+        except OSError:
+            return None
+    if address.startswith("127."):
+        return None
     try:
-        address = socket.gethostbyname(socket.gethostname())
-        if address.startswith("127."):
-            return False
         with socket.create_connection((address, port), timeout=1):
             return True
     except OSError:
@@ -84,15 +92,24 @@ def check(profile: Profile, vault: Path) -> int:
         results.append((f"local AI answers ({profile.ai.model})", True))
     except local_ai.LocalAIError:
         results.append((f"local AI answers ({profile.ai.model})", False))
-    results.append(("local AI is closed to the network", not _open_to_network(int(profile.ai.url.rsplit(":", 1)[1].strip("/")))))
+    reachable = _open_to_network(int(profile.ai.url.rsplit(":", 1)[1].strip("/")))
+    if reachable is None:
+        print("??   local AI is closed to the network: could not check, this computer is offline")
+    else:
+        results.append(("local AI is closed to the network", not reachable))
     for name, good in results:
         print(f"{'OK  ' if good else 'FIX '} {name}")
     return 0 if all(good for _, good in results) else 1
 
 
-def start_workshop(profile: Profile, folder: Path) -> None:
+def start_workshop(profile: Profile, folder: Path, room: Path) -> None:
     """A clean folder for Claude Code: its door to the records room, and rules that keep it out of the room itself."""
     shutil.copytree(HOME / "starter", folder, dirs_exist_ok=True)
+    hooks = folder / ".claude"
+    settings = json.loads((hooks / "settings.json").read_text(encoding="utf-8"))
+    settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = f'"{Path(sys.executable).as_posix()}" "$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py"'
+    (hooks / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    (hooks / "hooks" / "room.txt").write_text(room.resolve().name + "\n", encoding="utf-8")
     (folder / ".mcp.json").write_text(json.dumps({"mcpServers": {"records-room": {
         "type": "http", "url": f"http://{profile.host}:{profile.port}/mcp"}}}, indent=2) + "\n", encoding="utf-8")
 
@@ -118,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
             seal(rows, _secret(again=True), vault)
             print(f"locked {len(rows)} records in {vault.name}. Now move {args.file.name} off this computer or delete it.")
         elif args.command == "workshop":
-            start_workshop(profile, args.workshop)
+            start_workshop(profile, args.workshop, args.room)
             print(f"workshop ready: open {args.workshop} and start claude")
         elif args.command == "check":
             return check(profile, vault)
@@ -126,7 +143,11 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(clean_test(profile, unseal(_secret(), vault)), indent=1))
         elif args.command == "prove":
             places = [p for p in [args.workshop, *args.session] if p]
+            if not places or any(not p.exists() for p in places):
+                raise VaultError("give an existing --workshop folder and --session, the folder where Claude Code keeps its sessions")
             found = prove.search(profile, unseal(_secret(), vault), places)
+            if not args.session or not found.files:
+                raise VaultError("nothing was proved: --session is missing or the folders are empty")
             print(f"searched {found.characters:,} characters in {found.files} files for {found.values} private values")
             print(f"names, phones, addresses, record numbers and notes found: {len(found.hits)}")
             for value, where in found.hits.items():

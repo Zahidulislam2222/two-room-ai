@@ -7,6 +7,7 @@ a program can crash on purpose to send a message, so not even "failed" goes back
 
 import ast
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -100,10 +101,9 @@ answer.write(json.dumps(out))
 """
 
 
-def fails_alone(source: str, records: list[dict[str, str]], today: str, seconds: int, like: Result) -> int:
-    """How many records cause this same failure when the program sees only that one record?"""
-    alone = (run(source, [record], today, seconds) for record in records)
-    return sum((not r.ok, r.error, r.line) == (True, like.error, like.line) for r in alone)
+def _plain_env() -> dict[str, str]:
+    """The program does not inherit the owner's settings, keys or tokens. Windows needs SYSTEMROOT to start Python."""
+    return {k: os.environ[k] for k in ("SYSTEMROOT",) if k in os.environ}
 
 
 def run(source: str, records: list[dict[str, str]], today: str, seconds: int) -> Result:
@@ -112,7 +112,7 @@ def run(source: str, records: list[dict[str, str]], today: str, seconds: int) ->
         try:
             done = subprocess.run(  # noqa: S603
                 [sys.executable, "-I", "-c", CHILD], input=job.encode(), capture_output=True,
-                timeout=seconds, cwd=empty, check=False,
+                timeout=seconds, cwd=empty, check=False, env=_plain_env(),
             )
             out = json.loads(done.stdout)
         except subprocess.TimeoutExpired:

@@ -51,7 +51,7 @@ Before publishing, Claude was asked to break its own wall, with an owner who run
 different line for every digit, and read a phone number crash by crash.
 
 Now a program's end is shown to the owner only. "Finished" and "failed" look the same from outside, small counts and
-zero look the same, counts are rounded, and the only message back is one the owner picks. The attack is now a test:
+zero look the same, counts are rounded, and the only message back is one of three fixed sentences the owner picks. The attack is now a test:
 `test_a_crash_tells_the_other_side_nothing`.
 
 ## Start
@@ -61,7 +61,10 @@ You need Python 3.12 or newer, [Ollama](https://ollama.com) with any small model
 ```bash
 git clone https://github.com/Zahidulislam2222/two-room-ai
 cd two-room-ai
+python -m venv .venv            # on Linux and Mac: python3
+.venv\Scripts\activate          # on Linux and Mac: source .venv/bin/activate
 pip install -e .
+ollama pull qwen3:1.7b          # or put the name of a model you have in the profile
 ```
 
 Practise first:
@@ -76,7 +79,14 @@ Open <http://127.0.0.1:8701>, type your passphrase, then start `claude` in the `
 
 Your own list: copy a file in `profiles/`, name your fields, save the list as CSV and run
 `python -m two_rooms lock profiles/yours.toml --room ../records-room --file list.csv`. Then `check` tells you what is
-still open, and `prove` searches Claude's session files for every private value.
+still open.
+
+To look for leaks, point `prove` at the workshop and at the folder where Claude Code keeps its sessions
+(`~/.claude/projects/`, one folder per project):
+
+```bash
+python -m two_rooms prove profiles/clinic.toml --room ../records-room --workshop ../workshop --session <that folder>
+```
 
 ### A project that is already running
 
@@ -92,7 +102,9 @@ the fault with a sentence you made up, and let it write the test with made-up te
   Read the purpose, refuse what you do not understand, and never type a record into the chat.
 - **Use a second computer or a second user account for real records.** On one account, any program of yours, Claude
   Code included, could reach the memory or files of the other room. The guard in `starter/` blocks known ways only.
-- Rounded counts and shared phrases still say something about the group as a whole.
+- Rounded counts and shared phrases still say something about the group, and one person can tip a number over an edge
+  ("about 15" becomes "about 20"). Rounding makes this leak small, not zero.
+- A program has a time limit but no memory limit.
 - The small local AI makes mistakes. Treat its reading as a hint about where to look.
 - Ollama should answer on `127.0.0.1` only. `check` warns if it is open to your network.
 - Forgetting the passphrase means losing the locked file. Keep your original system as the source.

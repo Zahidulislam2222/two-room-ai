@@ -14,7 +14,7 @@ are written to trick it, as long as the owner only clicks the fixed messages.
 | Reading the file | Encrypted; the guard refuses `.vault` and the owner's pages | `tests/test_guard.py` |
 | Program output, error, line number, time | Shown to the owner only | `test_a_crash_tells_the_other_side_nothing` |
 | Questions that match one person | Counts under 11 and zero look the same, others are rounded | `test_nobody_and_a_few_people_look_the_same` |
-| Comparing answers | Rounding to 5, a limited number of questions per session | `tests/test_wall.py` |
+| Comparing answers | Rounding to 5 and a limited number of questions per session make it hard, not impossible | `tests/test_wall.py` |
 | Files, network, clever Python | Allow-list of imports and names, separate process, time limit | `tests/test_wall.py` |
 
 ## What it does not stop
@@ -24,6 +24,9 @@ are written to trick it, as long as the owner only clicks the fixed messages.
 - One bit per message: the owner's "it worked" or "people are missing" is information. A program could be written so that
   the answer depends on one record. Refuse programs whose purpose you do not understand.
 - Leaks that show only over many sessions. Restarting the room starts the question limit again.
+- One person can tip a rounded count or a shared phrase over its limit. A name that is also an everyday word removes
+  that word from the shared phrases.
+- A program can use a lot of memory until its time runs out.
 - The Python check is one layer, not a complete sandbox.
 
 ## Not claimed

@@ -15,6 +15,7 @@ from .audit import Audit
 from .config import Profile
 from .invent import invent
 
+NO_ANSWER = "could not tell"
 CHOICE = re.compile(r"[a-z][a-z ]{0,23}")
 
 
@@ -101,7 +102,7 @@ class Gate:
 
     def _describe(self) -> dict[str, Any]:
         shown = [{"name": f.name, "kind": f.kind, "show_formats": f.show_format} for f in self.profile.fields]
-        return {"fields": shown, "how_many": len(self.records),
+        return {"fields": shown, "how_many": about(len(self.records)),
                 "all_values_are_text": True}
 
     def _invent(self, how_many: int) -> dict[str, Any]:
@@ -141,7 +142,14 @@ class Gate:
                 or not all(isinstance(c, str) and CHOICE.fullmatch(c) for c in choices):
             raise Refused("give 2 to 4 different choices in plain small letters")
         with self._busy:
-            return [local_ai.choose(self.profile.ai, self.records[i][self.profile.note_field], question, choices) for i in which]
+            return [self._pick(self.records[i][self.profile.note_field], question, choices) for i in which]
+
+    def _pick(self, note: str, question: str, choices: list[str]) -> str:
+        """One note the local AI cannot sort must not change the whole answer into a refusal."""
+        try:
+            return local_ai.choose(self.profile.ai, note, question, choices)
+        except local_ai.UnreadableAnswer:
+            return NO_ANSWER
 
     def _offer(self, purpose: str, source: str) -> dict[str, Any]:
         limits = self.profile.limits
@@ -177,19 +185,15 @@ class Gate:
         self.audit.add("owner", f"program {program.id}: {program.purpose}", program.state)
         return program
 
-
     def tell(self, program_id: str, what: str) -> Program:
-        """The only way a result crosses the wall: the owner picks one of these messages."""
-        program, limits = self.programs[program_id], self.profile.limits
+        """The only way a result crosses the wall: the owner picks one of these three messages. They never carry a detail."""
+        program = self.programs[program_id]
         if what == "worked" and program.state == "finished":
             program.message = "it worked"
         elif what == "missing" and program.state == "finished":
             program.message = "records are missing from the list; read common_phrases again"
         elif what == "failed" and program.state == "failed":
-            like = runner.Result(False, error=program.error, line=program.line)
-            same = runner.fails_alone(program.source, self.records, date.today().isoformat(), limits.program_seconds, like)
-            program.message = (f"it failed: {program.error} in line {program.line}, for {about(same)} records" if same >= limits.smallest_count
-                               else "it failed, but only a few records cause it; make the program handle values it cannot read")
+            program.message = "it failed on the real records; make it handle every value it cannot read"
         else:
             raise Refused("this message does not fit the result")
         self.audit.add("owner", f"message about program {program.id}", program.message)
@@ -205,6 +209,7 @@ class Gate:
         left_out = [i for i, r in enumerate(self.records) if r[key] not in listed]
         choices = list(self.profile.check_choices)
         answers = self._sort(left_out, self.profile.check_question, choices)
-        program.left_out = {c: [i for i, a in zip(left_out, answers, strict=True) if a == c] for c in choices}
+        found = {c: [i for i, a in zip(left_out, answers, strict=True) if a == c] for c in [*choices, NO_ANSWER]}
+        program.left_out = {c: who for c, who in found.items() if who or c != NO_ANSWER}
         self.audit.add("owner", "ask the local AI who was left out", f"{len(left_out)} records read")
         return program
