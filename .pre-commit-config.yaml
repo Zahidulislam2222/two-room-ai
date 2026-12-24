@@ -1,0 +1,13 @@
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: secrets in the staged change
+        entry: gitleaks git --pre-commit --staged --redact --no-banner
+        language: system
+        pass_filenames: false
+      - id: bandit
+        name: bandit
+        entry: bandit -q -ll
+        language: system
+        types: [python]

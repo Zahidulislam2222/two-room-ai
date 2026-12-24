@@ -49,7 +49,7 @@ def _people(count: int, r: random.Random) -> list[str]:
 
 
 def clinic(count: int = 60, today: date = date(2026, 12, 25), seed: int = 11) -> list[dict[str, str]]:
-    r = random.Random(seed)  # noqa: S311  # nosec B311 - practice data, not security
+    r = random.Random(seed)  # noqa: S311
     out = []
     for i, name in enumerate(_people(count, r)):
         first, last = name.split()
@@ -66,7 +66,7 @@ def clinic(count: int = 60, today: date = date(2026, 12, 25), seed: int = 11) ->
 
 
 def law(count: int = 48, today: date = date(2026, 12, 25), seed: int = 23) -> list[dict[str, str]]:
-    r = random.Random(seed)  # noqa: S311  # nosec B311 - practice data, not security
+    r = random.Random(seed)  # noqa: S311
     people = _people(count * 2, r)
     out = []
     for i in range(count):

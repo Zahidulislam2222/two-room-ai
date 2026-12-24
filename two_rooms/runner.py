@@ -7,7 +7,7 @@ a program can crash on purpose to send a message, so not even "failed" goes back
 
 import ast
 import json
-import subprocess  # nosec B404 - starts only this Python with a fixed command
+import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
@@ -110,7 +110,7 @@ def run(source: str, records: list[dict[str, str]], today: str, seconds: int) ->
     job = json.dumps({"source": source, "records": records, "today": today, "tools": TOOLS, "builtins": BUILTINS})
     with tempfile.TemporaryDirectory() as empty:
         try:
-            done = subprocess.run(  # noqa: S603  # nosec B603 - fixed command, no shell; the program travels on stdin
+            done = subprocess.run(  # noqa: S603
                 [sys.executable, "-I", "-c", CHILD], input=job.encode(), capture_output=True,
                 timeout=seconds, cwd=empty, check=False,
             )
